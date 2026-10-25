@@ -240,12 +240,12 @@ public struct LoginSecurityCommandPlan: Equatable {
     guard let identity = snapshot.identity else { return nil }
     switch action {
     case .startupOff:
-      guard snapshot.capabilities.startup else { return nil }
+      guard snapshot.capabilities.startup, snapshot.startup != .unknown else { return nil }
       return Self(
         action: action, identity: identity, arguments: ["interactive", "-autologin", "off"])
     case .startupCurrentUser:
       guard snapshot.capabilities.startupPasswordPrompt, snapshot.fileVault == .off,
-        snapshot.startup != .blockedByFileVault
+        snapshot.startup != .blockedByFileVault, snapshot.startup != .unknown
       else { return nil }
       return Self(
         action: action, identity: identity,
@@ -253,7 +253,7 @@ public struct LoginSecurityCommandPlan: Equatable {
           "interactive", "-autologin", "set", "-userName", identity.userName, "-password", "-",
         ])
     case .wake(let delay):
-      guard snapshot.capabilities.wakePasswordPrompt else { return nil }
+      guard snapshot.capabilities.wakePasswordPrompt, snapshot.wake != .unknown else { return nil }
       return Self(
         action: action, identity: identity,
         arguments: ["interactive", "-screenLock", delay.rawValue, "-password", "-"])
@@ -361,8 +361,18 @@ public struct LoginSecurityChangeSession {
     phase = .authenticating
     onPhase(phase)
     switch runner.authenticate(plan) {
-    case .cancelled: phase = .cancelled
-    case .denied: phase = .failed(.denied)
+    case .cancelled:
+      // Cancellation describes this request, not the state of the OS setting.
+      // Another process or the user may have changed it while the prompt was open.
+      phase = .verifying
+      onPhase(phase)
+      lastObservation = runner.currentSnapshot()
+      phase = .cancelled
+    case .denied:
+      phase = .verifying
+      onPhase(phase)
+      lastObservation = runner.currentSnapshot()
+      phase = .failed(.denied)
     case .authorized:
       let beforeApply = runner.currentSnapshot()
       lastObservation = beforeApply

@@ -281,6 +281,17 @@ func loginSecurityFailures() -> [String] {
       "wake command not allowlisted or unnecessarily FileVault blocked")
   }
   expect(WakePasswordDelay(rawValue: "-force") == nil, "arbitrary setting accepted")
+  for action in [LoginSecurityAction.startupOff, .startupCurrentUser] {
+    expect(
+      LoginSecurityCommandPlan.make(action: action, snapshot: snapshot(startup: .unknown)) == nil,
+      "unknown startup baseline permitted a change plan")
+  }
+  for delay in WakePasswordDelay.allCases {
+    expect(
+      LoginSecurityCommandPlan.make(action: .wake(delay), snapshot: snapshot(wake: .unknown))
+        == nil,
+      "unknown wake baseline permitted a change plan")
+  }
   expect(
     !off.matches(snapshot(identity: LoginConsoleIdentity(userName: "other", uid: 502))),
     "different console account accepted as successful readback")
@@ -347,6 +358,21 @@ func loginSecurityFailures() -> [String] {
     expect(
       session.phase == expected && !runner.events.contains("apply"),
       "cancelled/denied auth applied a change")
+  }
+  for (auth, expected) in [
+    (LoginSecurityAuthenticationResult.cancelled, LoginSecurityPhase.cancelled),
+    (.denied, .failed(.denied)),
+  ] {
+    let externalChange = snapshot(wake: .off)
+    let runner = MockRunner([initial, externalChange])
+    runner.authentication = auth
+    session.choose(.wake(.fiveSeconds), snapshot: initial)
+    session.confirm(using: runner)
+    session.confirm(using: runner)
+    expect(
+      session.phase == expected && session.lastObservation == externalChange
+        && runner.events == ["read", "authenticate", "read"],
+      "cancel/denial left a stale setting observation or repeated authentication")
   }
   for (apply, expected) in [
     (LoginSecurityApplyResult.failed, LoginSecurityPhase.failed(.commandFailed)),
