@@ -16,13 +16,11 @@ struct PowerSnapshot: Equatable {
 
 enum KeepAwakeStatus: Equatable {
   case off(PowerSnapshot)
-  case activating(PowerSnapshot)
   case active(PowerSnapshot)
   case waitingForPower(PowerSnapshot)
   case lowBattery(PowerSnapshot)
   case thermalSafety(PowerSnapshot)
-  case helperApprovalRequired(PowerSnapshot)
-  case helperUnavailable(PowerSnapshot)
+  case assertionUnavailable(PowerSnapshot)
 
   var isActive: Bool {
     if case .active = self { return true }
@@ -31,9 +29,8 @@ enum KeepAwakeStatus: Equatable {
 
   var power: PowerSnapshot {
     switch self {
-    case .off(let power), .activating(let power), .active(let power),
-      .waitingForPower(let power), .lowBattery(let power), .thermalSafety(let power),
-      .helperApprovalRequired(let power), .helperUnavailable(let power):
+    case .off(let power), .active(let power), .waitingForPower(let power),
+      .lowBattery(let power), .thermalSafety(let power), .assertionUnavailable(let power):
       return power
     }
   }
@@ -41,29 +38,54 @@ enum KeepAwakeStatus: Equatable {
 
 final class KeepAwakeController {
   private let config: Config
-  private let helper = PowerHelperManager()
+  private let helper: PowerHelperManager
+  private let session: KeepAwakeSession
+  private let displaySession: DisplaySleepSession
   private let powerMonitor = SystemPowerSourceMonitor()
   private let lidMonitor = LidStateMonitor()
   private var thermalObserver: NSObjectProtocol?
   private var inputSourceObserver: NSObjectProtocol?
-  private var wakeObserver: NSObjectProtocol?
-  private var assertionID = IOPMAssertionID(0)
-  private var assertionActive = false
-  private var helperReady = false
-  private var helperRequestInFlight = false
-  private var lidSleepDisabled = false
+  private var workspaceObservers: [NSObjectProtocol] = []
+  private var helperInstallationPending = false
   private var lidEffectsApplied = false
   private var lastKnownKoreanInput = KeyboardInputMode.isKorean
   private var heartbeatTimer: Timer?
   private var generation = 0
   private var shuttingDown = false
+  private var decision = SleepPreventionDecision.disabled
+  private var lidAction = LidSleepPolicy.Action.followSystem
+  private var publishedHelperStatus = KeepAwakeSession.HelperState.notInstalled
+  private var publishedDisplayStatus = DisplaySleepSession.State.ready
   private(set) var status: KeepAwakeStatus
 
   init(config: Config) {
     self.config = config
+    let helper = PowerHelperManager()
+    let assertion = IdleSleepAssertion()
+    self.helper = helper
+    self.session = KeepAwakeSession(
+      acquireAssertion: { assertion.acquire() },
+      releaseAssertion: { assertion.release() },
+      setLidSleepDisabled: { enabled, completion in
+        helper.setSleepDisabled(enabled) { success, message in
+          if !success, let message { NSLog("Unable to update lid sleep prevention: \(message)") }
+          completion(success)
+        }
+      },
+      pingHelper: { completion in helper.heartbeat(completion: completion) })
+    self.displaySession = DisplaySleepSession { shouldProceed, completion in
+      ScreenLocker.sleepDisplaysOnce(shouldProceed: shouldProceed, completion: completion)
+    }
     self.status = .off(powerMonitor.snapshot)
+    session.onChange = { [weak self] in
+      guard let self, !self.shuttingDown else { return }
+      self.updateHeartbeat()
+      self.publishStatus()
+      self.applyLidEffects()
+    }
+    displaySession.onChange = { [weak self] in self?.publishStatus() }
     powerMonitor.onChange = { [weak self] in self?.evaluate() }
-    lidMonitor.onChange = { [weak self] isClosed in
+    lidMonitor.onChange = { [weak self] _ in
       guard let self else { return }
       self.lidEffectsApplied = false
       self.evaluate()
@@ -76,18 +98,27 @@ final class KeepAwakeController {
       forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
       object: nil, queue: .main
     ) { [weak self] _ in
-      // Lock-screen input sources need not match the user's last selected source.
       guard let self, !self.lidMonitor.isClosed else { return }
       self.evaluate()
     }
-    wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-      forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
-    ) { [weak self] _ in
+    let workspace = NSWorkspace.shared.notificationCenter
+    workspaceObservers.append(
+      workspace.addObserver(
+        forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+      ) { [weak self] _ in
       guard let self else { return }
       self.lidEffectsApplied = false
       self.powerMonitor.refresh()
-      self.evaluate()
-    }
+        self.evaluate()
+      })
+    workspaceObservers.append(
+      workspace.addObserver(
+        forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main
+      ) { [weak self] _ in self?.displaySession.screensDidSleep() })
+    workspaceObservers.append(
+      workspace.addObserver(
+        forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main
+      ) { [weak self] _ in self?.displaySession.screensDidWake() })
   }
 
   deinit {
@@ -96,36 +127,41 @@ final class KeepAwakeController {
     if let inputSourceObserver {
       DistributedNotificationCenter.default().removeObserver(inputSourceObserver)
     }
-    if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+    for observer in workspaceObservers {
+      NSWorkspace.shared.notificationCenter.removeObserver(observer)
+    }
   }
 
-  var isActive: Bool { status.isActive && assertionActive && helperReady }
+  var isActive: Bool { status.isActive && session.idleSleepPrevented }
+  var helperStatus: KeepAwakeSession.HelperState {
+    helperInstallationPending ? .updating : session.helperState
+  }
+  var displayStatus: DisplaySleepSession.State { displaySession.state }
 
   func reload() {
     config.reloadBootstrap()
     evaluate()
   }
 
+  func sleepDisplays() {
+    guard !shuttingDown else { return }
+    displaySession.request()
+  }
+
   func requestAuthorization(forceReinstall: Bool = false) {
-    guard config.keepAwakeEnabled else { return }
+    guard config.keepAwakeEnabled, !shuttingDown else { return }
     if helper.status == .installed && !forceReinstall {
       evaluate()
       return
     }
-    guard !helperRequestInFlight else { return }
-    helperRequestInFlight = true
-    publish(.activating(powerMonitor.snapshot))
+    guard !helperInstallationPending, !session.helperRequestInFlight else { return }
+    helperInstallationPending = true
+    publishStatus()
     helper.install { [weak self] success, message in
-      guard let self, !self.shuttingDown else { return }
-      self.helperRequestInFlight = false
-      self.helperReady = false
-      if success {
-        self.evaluate()
-      } else {
-        if let message { NSLog("Power helper installation was not completed: \(message)") }
-        self.stopIdleSleepAssertion()
-        self.publish(.helperApprovalRequired(self.powerMonitor.snapshot))
-      }
+      guard let self else { return }
+      self.helperInstallationPending = false
+      if !success, let message { NSLog("Power helper installation was not completed: \(message)") }
+      self.evaluate()
     }
   }
 
@@ -133,20 +169,16 @@ final class KeepAwakeController {
     guard !shuttingDown else { return }
     shuttingDown = true
     generation += 1
-    stopHeartbeat()
-    stopIdleSleepAssertion()
-    if PowerHelperInstaller.hasInstalledFiles {
-      var completed = false
-      helper.setSleepDisabled(false) { _, _ in completed = true }
-      if waitForHelper {
-        let deadline = Date().addingTimeInterval(3)
-        while !completed && Date() < deadline {
-          RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
-        }
+    heartbeatTimer?.invalidate()
+    heartbeatTimer = nil
+    displaySession.shutdown()
+    session.shutdown()
+    if waitForHelper {
+      let deadline = Date().addingTimeInterval(3)
+      while session.restorationPending && Date() < deadline {
+        RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
       }
     }
-    helperReady = false
-    lidSleepDisabled = false
   }
 
   private func evaluate() {
@@ -155,154 +187,78 @@ final class KeepAwakeController {
     generation += 1
     let power = powerMonitor.snapshot
     let thermalState = ProcessInfo.processInfo.thermalState
-    let decision = SleepPreventionPolicy.resolve(
+    decision = SleepPreventionPolicy.resolve(
       enabled: config.keepAwakeEnabled,
       includeBattery: config.keepAwakeOnBattery,
       onACPower: power.onACPower,
       batteryPercent: power.batteryPercent,
       thermalSafetyRequired: thermalState == .serious || thermalState == .critical
     )
-    let target: KeepAwakeStatus
-    switch decision {
-    case .disabled: target = .off(power)
-    case .waitingForPower: target = .waitingForPower(power)
-    case .lowBattery: target = .lowBattery(power)
-    case .thermalSafety: target = .thermalSafety(power)
-    case .active: target = .active(power)
-    }
     if !lidMonitor.isClosed { lastKnownKoreanInput = KeyboardInputMode.isKorean }
-    let action = LidSleepPolicy.resolve(
+    lidAction = LidSleepPolicy.resolve(
       keepAwakeEnabled: decision == .active,
       inputModePolicyEnabled: config.sleepOnKoreanLidClose,
       isKoreanInputSource: lastKnownKoreanInput
     )
-    let preventIdleSleep = decision == .active && !(lidMonitor.isClosed && action == .requestSleep)
-    if preventIdleSleep {
-      guard startIdleSleepAssertion() else {
-        publish(.helperUnavailable(power))
-        return
-      }
-    } else {
-      stopIdleSleepAssertion()
-    }
-
-    // Arm before the lid closes: an asynchronous helper request made only after
-    // a clamshell notification can lose the race with the system going to sleep.
-    synchronizeHelper(enabled: action == .preventSleep, target: target, action: action)
+    // Only the privileged lid override depends on a helper. Ordinary idle
+    // prevention remains available with the lid open and allows display sleep.
+    session.update(
+      preventIdleSleep: decision == .active && !(lidMonitor.isClosed && lidAction == .requestSleep),
+      preventLidSleep: lidAction == .preventSleep,
+      helperAvailable: !helperInstallationPending && helper.status == .installed)
   }
 
-  private func synchronizeHelper(
-    enabled: Bool, target: KeepAwakeStatus, action: LidSleepPolicy.Action
-  ) {
-    guard !helperRequestInFlight else { return }
-    guard helper.status == .installed else {
-      stopHeartbeat()
-      stopIdleSleepAssertion()
-      helperReady = false
-      publish(config.keepAwakeEnabled ? .helperApprovalRequired(powerMonitor.snapshot) : target)
-      return
-    }
-    if helperReady && lidSleepDisabled == enabled {
-      publish(target)
-      applyLidEffects(action: action)
-      return
-    }
-    let currentGeneration = generation
-    helperRequestInFlight = true
-    if enabled { publish(.activating(powerMonitor.snapshot)) }
-    helper.setSleepDisabled(enabled) { [weak self] success, message in
-      guard let self, !self.shuttingDown else { return }
-      self.helperRequestInFlight = false
-      self.helperReady = success
-      // An unsuccessful restore may still leave an owned override in place.
-      if success { self.lidSleepDisabled = enabled }
-      if success && enabled { self.startHeartbeat() } else { self.stopHeartbeat() }
-      guard self.generation == currentGeneration else {
-        self.evaluate()
-        return
-      }
-      guard success else {
-        if let message { NSLog("Unable to update sleep prevention: \(message)") }
-        self.stopIdleSleepAssertion()
-        self.publish(.helperUnavailable(self.powerMonitor.snapshot))
-        return
-      }
-      self.publish(target)
-      self.applyLidEffects(action: action)
-    }
-  }
-
-  private func applyLidEffects(action: LidSleepPolicy.Action) {
-    guard lidMonitor.isClosed, !lidEffectsApplied else { return }
+  private func applyLidEffects() {
+    guard lidMonitor.isClosed, !lidEffectsApplied, lidAction != .followSystem else { return }
+    let ready =
+      lidAction == .preventSleep ? session.helperState == .active : session.helperState == .inactive
+    guard ready else { return }
     lidEffectsApplied = true
-    ScreenLocker.sleepDisplays(lockSession: config.lockOnLidClose) { [weak self] in
+    let current = generation
+    let stillCurrent: () -> Bool = { [weak self] in
       guard let self else { return false }
-      return !self.shuttingDown && self.lidMonitor.isClosed
+      return !self.shuttingDown && self.generation == current && self.lidMonitor.isClosed
     }
-    if action == .requestSleep {
-      SystemSleeper.sleepNow { [weak self] in
-        guard let self else { return false }
-        return !self.shuttingDown && self.lidMonitor.isClosed
-      }
-    }
+    ScreenLocker.sleepDisplays(lockSession: config.lockOnLidClose, stillClosed: stillCurrent)
+    if lidAction == .requestSleep { SystemSleeper.sleepNow(stillClosed: stillCurrent) }
   }
 
-  private func startIdleSleepAssertion() -> Bool {
-    if assertionActive { return true }
-    var id = IOPMAssertionID(0)
-    let result = IOPMAssertionCreateWithName(
-      kIOPMAssertPreventUserIdleSystemSleep as CFString,
-      IOPMAssertionLevel(kIOPMAssertionLevelOn),
-      "Lazyest Flow keep awake" as CFString, &id
-    )
-    guard result == kIOReturnSuccess else {
-      NSLog("Failed to create sleep assertion: \(result)")
-      return false
-    }
-    assertionID = id
-    assertionActive = true
-    return true
-  }
-
-  private func stopIdleSleepAssertion() {
-    guard assertionActive else { return }
-    let result = IOPMAssertionRelease(assertionID)
-    guard result == kIOReturnSuccess else {
-      NSLog("Failed to release sleep assertion; retaining handle for retry: \(result)")
+  private func updateHeartbeat() {
+    guard session.helperState == .active else {
+      heartbeatTimer?.invalidate()
+      heartbeatTimer = nil
       return
     }
-    assertionID = 0
-    assertionActive = false
-  }
-
-  private func startHeartbeat() {
     guard heartbeatTimer == nil else { return }
-    let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
-      guard let self, self.lidSleepDisabled, !self.helperRequestInFlight else { return }
-      let currentGeneration = self.generation
-      self.helper.heartbeat { [weak self] success in
-        guard let self, self.generation == currentGeneration, !self.shuttingDown else { return }
-        guard !success else { return }
-        self.helperReady = false
-        self.stopHeartbeat()
-        self.stopIdleSleepAssertion()
-        self.publish(.helperUnavailable(self.powerMonitor.snapshot))
-        NSLog("Sleep prevention heartbeat failed; the helper lease will restore normal sleep")
-      }
+    let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.session.heartbeat()
     }
     RunLoop.main.add(timer, forMode: .common)
     heartbeatTimer = timer
   }
 
-  private func stopHeartbeat() {
-    heartbeatTimer?.invalidate()
-    heartbeatTimer = nil
-  }
-
-  private func publish(_ newStatus: KeepAwakeStatus) {
-    guard status != newStatus else { return }
-    status = newStatus
-    NotificationCenter.default.post(name: keepAwakeStatusNotification, object: newStatus)
+  private func publishStatus() {
+    guard !shuttingDown else { return }
+    let power = powerMonitor.snapshot
+    let next: KeepAwakeStatus
+    if session.assertionFailed {
+      next = .assertionUnavailable(power)
+    } else {
+      switch decision {
+      case .disabled: next = .off(power)
+      case .waitingForPower: next = .waitingForPower(power)
+      case .lowBattery: next = .lowBattery(power)
+      case .thermalSafety: next = .thermalSafety(power)
+      case .active: next = session.idleSleepPrevented ? .active(power) : .off(power)
+      }
+    }
+    guard
+      status != next || publishedHelperStatus != helperStatus
+        || publishedDisplayStatus != displayStatus
+    else { return }
+    status = next
+    publishedHelperStatus = helperStatus
+    publishedDisplayStatus = displayStatus
+    NotificationCenter.default.post(name: keepAwakeStatusNotification, object: next)
   }
 }
 
@@ -710,6 +666,19 @@ private enum ScreenLocker {
       if !run("/usr/bin/pmset", ["displaysleepnow"]) {
         NSLog("Unable to turn off displays after lid close")
       }
+    }
+  }
+
+  static func sleepDisplaysOnce(
+    shouldProceed: @escaping () -> Bool, completion: @escaping (Bool) -> Void
+  ) {
+    DispatchQueue.global(qos: .userInitiated).async {
+      guard DispatchQueue.main.sync(execute: shouldProceed) else {
+        DispatchQueue.main.async { completion(false) }
+        return
+      }
+      let success = run("/usr/bin/pmset", ["displaysleepnow"])
+      DispatchQueue.main.async { completion(success) }
     }
   }
 

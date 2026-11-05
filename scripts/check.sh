@@ -10,3 +10,7 @@ swiftc -D LAZYEST_LOCK_TESTING \
   Sources/LazyestCore/PowerHelperProtocol.swift \
   Checks/PowerLockChecks/main.swift -o "$check_dir/power-lock-checks"
 "$check_dir/power-lock-checks"
+swiftc Sources/LazyestFlow/IdleSleepAssertion.swift \
+  Checks/IdleSleepAssertionChecks/main.swift -o "$check_dir/idle-assertion-checks"
+"$check_dir/idle-assertion-checks"
+python3 -B -m unittest discover -s scripts/release -p 'test_*.py'

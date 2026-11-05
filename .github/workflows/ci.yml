@@ -21,8 +21,8 @@ jobs:
       - name: Lint Swift formatting
         run: xcrun swift-format lint --recursive Sources Checks Package.swift
 
-      - name: Run Core checks
-        run: swift run LazyestCoreChecks
+      - name: Run regression checks
+        run: ./scripts/check.sh
 
       - name: Build release executable
         run: swift build -c release --product LazyestFlow

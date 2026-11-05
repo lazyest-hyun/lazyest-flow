@@ -502,6 +502,7 @@ check(
   "Unknown FileVault state was presented as eligible")
 
 failures.append(contentsOf: loginSecurityFailures())
+failures.append(contentsOf: keepAwakeFailures())
 
 if failures.isEmpty {
   print("LAZYEST_CORE_CHECKS_OK")

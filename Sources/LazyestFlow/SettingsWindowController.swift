@@ -9,6 +9,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   private let screenshotStatusProvider: () -> Bool
   private let dockPinStatusProvider: () -> DockPinStatus
   private let keepAwakeStatusProvider: () -> KeepAwakeStatus
+  private let lidHelperStatusProvider: () -> KeepAwakeSession.HelperState
+  private let displaySleepStatusProvider: () -> DisplaySleepSession.State
   private let automaticLoginStatusLabel = NSTextField(wrappingLabelWithString: "")
   private var automaticLoginQueryPending = false
   private var loginSecuritySnapshot: LoginSecuritySnapshot?
@@ -85,6 +87,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   private lazy var sleepOnKoreanLidCloseSwitch = settingSwitch(
     action: #selector(toggleSleepOnKoreanLidClose))
   private let keepAwakeStatusLabel = NSTextField(labelWithString: "")
+  private let lidHelperStatusLabel = NSTextField(wrappingLabelWithString: "")
+  private let displaySleepStatusLabel = NSTextField(wrappingLabelWithString: "")
+  private lazy var displaySleepButton = actionButton(
+    title: flowText("keep.displayOff"), action: #selector(sleepDisplaysNow))
   private lazy var dockPinSwitch = settingSwitch(action: #selector(toggleDockPin))
   private lazy var dockTimingSwitch = settingSwitch(action: #selector(toggleDockTiming))
   private lazy var dockPermissionButton = actionButton(
@@ -111,6 +117,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   var onShortcutCaptureEnd: (() -> Void)?
   var onLanguageChange: (() -> Void)?
   var onKeepAwakeAuthorizationRequest: ((Bool) -> Void)?
+  var onDisplaySleepRequest: (() -> Void)?
   var onClose: (() -> Void)?
 
   init(
@@ -118,13 +125,17 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     previewMode: Bool = false,
     dockPinStatusProvider: @escaping () -> DockPinStatus,
     screenshotStatusProvider: @escaping () -> Bool,
-    keepAwakeStatusProvider: @escaping () -> KeepAwakeStatus
+    keepAwakeStatusProvider: @escaping () -> KeepAwakeStatus,
+    lidHelperStatusProvider: @escaping () -> KeepAwakeSession.HelperState = { .notInstalled },
+    displaySleepStatusProvider: @escaping () -> DisplaySleepSession.State = { .ready }
   ) {
     self.isPreview = previewMode
     self.config = config
     self.screenshotStatusProvider = screenshotStatusProvider
     self.dockPinStatusProvider = dockPinStatusProvider
     self.keepAwakeStatusProvider = keepAwakeStatusProvider
+    self.lidHelperStatusProvider = lidHelperStatusProvider
+    self.displaySleepStatusProvider = displaySleepStatusProvider
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 900, height: 620),
       styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -752,19 +763,45 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     dockTimingStatusLabel.layer?.backgroundColor = tint.withAlphaComponent(0.1).cgColor
   }
 
-  private func refreshKeepAwakeUI(status: KeepAwakeStatus? = nil) {
+  private func refreshKeepAwakeUI(
+    status: KeepAwakeStatus? = nil,
+    helperStatus: KeepAwakeSession.HelperState? = nil,
+    displayStatus: DisplaySleepSession.State? = nil
+  ) {
     let enabled = keepAwakeSwitch.state == .on
     keepAwakePowerScopeControl.isEnabled = enabled
-    lockOnLidCloseSwitch.isEnabled = enabled
-    sleepOnKoreanLidCloseSwitch.isEnabled = enabled
-
+    let helper = helperStatus ?? lidHelperStatusProvider()
+    let lidReady = helper == .active || helper == .inactive
+    lockOnLidCloseSwitch.isEnabled = enabled && lidReady
+    sleepOnKoreanLidCloseSwitch.isEnabled = enabled && lidReady
+    keepAwakeApprovalButton.isHidden = helper != .notInstalled && helper != .unavailable
+    keepAwakeApprovalButton.isEnabled = enabled
+    let helperKey: String
+    switch helper {
+    case .notInstalled: helperKey = "keep.lid.notInstalled"
+    case .inactive: helperKey = "keep.lid.inactive"
+    case .updating: helperKey = "keep.lid.updating"
+    case .active: helperKey = "keep.lid.active"
+    case .unavailable: helperKey = "keep.lid.unavailable"
+    }
+    lidHelperStatusLabel.stringValue = flowText(helperKey)
+    let display = displayStatus ?? displaySleepStatusProvider()
+    displaySleepButton.isEnabled = display != .requesting
+    let displayKey: String
+    switch display {
+    case .ready: displayKey = "keep.display.ready"
+    case .requesting: displayKey = "keep.display.requesting"
+    case .requested: displayKey = "keep.display.requested"
+    case .asleep: displayKey = "keep.display.asleep"
+    case .failed: displayKey = "keep.display.failed"
+    }
+    displaySleepStatusLabel.stringValue = flowText(displayKey)
     let runtimeStatus = status ?? keepAwakeStatusProvider()
-    let resolvedStatus: KeepAwakeStatus = enabled ? runtimeStatus : .off(runtimeStatus.power)
-    switch resolvedStatus {
-    case .helperApprovalRequired:
-      keepAwakeApprovalButton.isHidden = false
-    default:
-      keepAwakeApprovalButton.isHidden = true
+    let resolvedStatus: KeepAwakeStatus
+    if case .assertionUnavailable = runtimeStatus {
+      resolvedStatus = runtimeStatus
+    } else {
+      resolvedStatus = enabled ? runtimeStatus : .off(runtimeStatus.power)
     }
     let powerText = keepAwakePowerText(resolvedStatus.power)
     let statusText: String
@@ -773,9 +810,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     case .off:
       statusText = flowText("keep.status.off")
       tint = .secondaryLabelColor
-    case .activating:
-      statusText = flowText("keep.status.activating")
-      tint = .systemOrange
     case .active:
       statusText = flowText("keep.status.active")
       tint = .systemBlue
@@ -788,20 +822,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     case .thermalSafety:
       statusText = flowText("keep.status.thermal")
       tint = .systemOrange
-    case .helperApprovalRequired:
-      statusText = flowText("keep.status.helperApproval")
-      tint = .systemOrange
-    case .helperUnavailable:
-      statusText = flowText("keep.status.helperUnavailable")
+    case .assertionUnavailable:
+      statusText = flowText("keep.status.assertionUnavailable")
       tint = .systemOrange
     }
     keepAwakeStatusLabel.stringValue = "\(statusText)  —  \(powerText)"
     keepAwakeStatusLabel.textColor = tint
-    if case .helperUnavailable = resolvedStatus {
-      keepAwakeStatusLabel.toolTip = flowText("keep.helperUnavailableHelp")
-    } else {
-      keepAwakeStatusLabel.toolTip = keepAwakeStatusLabel.stringValue
-    }
+    keepAwakeStatusLabel.toolTip = keepAwakeStatusLabel.stringValue
   }
 
   private func keepAwakePowerText(_ power: PowerSnapshot) -> String {
@@ -1228,17 +1255,43 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     let item = NSTabViewItem(identifier: "keep-awake")
     item.label = flowText("tab.keepAwake")
     let root = settingsPage(title: flowText("keep.title"), detail: flowText("keep.detail"))
-    root.addArrangedSubview(settingsGroup(reserveTitle: true, rows: [
-      settingRow(title: flowText("keep.prevent"), control: controls([keepAwakeApprovalButton, keepAwakeSwitch])),
-      statusView(keepAwakeStatusLabel),
-    ]))
-    root.addArrangedSubview(settingsGroup(title: flowText("section.power"), rows: [
-      settingRow(title: flowText("keep.powerScope"), detail: flowText("keep.powerScopeDetail"), control: keepAwakePowerScopeControl),
-    ]))
-    root.addArrangedSubview(settingsGroup(title: flowText("section.lid"), rows: [
-      settingRow(title: flowText("keep.lockOnLid"), detail: flowText("keep.lockOnLidDetail"), control: lockOnLidCloseSwitch),
-      settingRow(title: flowText("keep.sleepOnKoreanLid"), detail: flowText("keep.sleepOnKoreanLidDetail"), control: sleepOnKoreanLidCloseSwitch),
-    ]))
+    root.addArrangedSubview(
+      settingsGroup(
+        reserveTitle: true,
+        rows: [
+          settingRow(title: flowText("keep.prevent"), control: keepAwakeSwitch),
+          statusView(keepAwakeStatusLabel),
+        ]))
+    root.addArrangedSubview(
+      settingsGroup(
+        title: flowText("section.power"),
+        rows: [
+          settingRow(
+            title: flowText("keep.powerScope"), detail: flowText("keep.powerScopeDetail"),
+            control: keepAwakePowerScopeControl)
+        ]))
+    root.addArrangedSubview(
+      settingsGroup(
+        title: flowText("keep.displayTitle"),
+        rows: [
+          settingRow(
+            title: flowText("keep.displayOff"), detail: flowText("keep.displayDetail"),
+            control: displaySleepButton),
+          statusView(displaySleepStatusLabel),
+        ]))
+    root.addArrangedSubview(
+      settingsGroup(
+        title: flowText("section.lid"),
+        rows: [
+          settingRow(title: flowText("keep.lid.helper"), control: keepAwakeApprovalButton),
+          statusView(lidHelperStatusLabel),
+          settingRow(
+            title: flowText("keep.lockOnLid"), detail: flowText("keep.lockOnLidDetail"),
+            control: lockOnLidCloseSwitch),
+          settingRow(
+            title: flowText("keep.sleepOnKoreanLid"),
+            detail: flowText("keep.sleepOnKoreanLidDetail"), control: sleepOnKoreanLidCloseSwitch),
+        ]))
     item.view = scrollableTabView(content: root)
     return item
   }
@@ -1339,9 +1392,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     dockPinStatusLabel.stringValue = flowText("state.off")
     dockTimingStatusLabel.stringValue = flowText("dock.timing.systemDefault")
     keepAwakeSwitch.state = .on
-    keepAwakeApprovalButton.isHidden = true
-    keepAwakeStatusLabel.stringValue = flowText("keep.status.active")
-    keepAwakeStatusLabel.textColor = .systemBlue
+    refreshKeepAwakeUI()
     appHotkeysSwitch.state = .on
     appendRow(
       AppBinding(
@@ -1358,6 +1409,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   func renderPreviews(to directory: URL) throws {
     guard isPreview, let window, let contentView = window.contentView else { return }
     try validatePreviewNavigation()
+    try validateKeepAwakePreview()
     guard !applyLoginSecurityButton.isEnabled, !reviewStartupLoginButton.isEnabled,
       !reviewWakeLoginButton.isEnabled, startupLoginChoice.numberOfItems == 3,
       wakeLoginChoice.numberOfItems == 6 else {
@@ -1410,6 +1462,46 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
     let data = try JSONSerialization.data(withJSONObject: layouts, options: [.prettyPrinted, .sortedKeys])
     try data.write(to: directory.appendingPathComponent("page-layout.json"))
+  }
+
+  private func validateKeepAwakePreview() throws {
+    func require(_ value: Bool) throws {
+      guard value else {
+        throw NSError(
+          domain: "FlowPreview", code: 9,
+          userInfo: [
+            NSLocalizedDescriptionKey:
+              "Keep-awake, lid-helper or one-shot display controls disagree with runtime status"
+          ])
+      }
+    }
+    let power = PowerSnapshot(onACPower: true, batteryPercent: nil, charging: false)
+    keepAwakeSwitch.state = .on
+    for helper in [
+      KeepAwakeSession.HelperState.notInstalled, .inactive, .updating, .active, .unavailable,
+    ] {
+      refreshKeepAwakeUI(status: .active(power), helperStatus: helper, displayStatus: .ready)
+      try require(keepAwakeStatusLabel.stringValue.hasPrefix(flowText("keep.status.active")))
+      try require(
+        keepAwakeApprovalButton.isHidden == (helper != .notInstalled && helper != .unavailable))
+      try require(lockOnLidCloseSwitch.isEnabled == (helper == .active || helper == .inactive))
+    }
+    for state in [DisplaySleepSession.State.ready, .requesting, .requested, .asleep, .failed] {
+      refreshKeepAwakeUI(status: .active(power), helperStatus: .notInstalled, displayStatus: state)
+      try require(displaySleepButton.isEnabled == (state != .requesting))
+      try require(!displaySleepStatusLabel.stringValue.isEmpty)
+    }
+    keepAwakeSwitch.state = .off
+    refreshKeepAwakeUI(status: .assertionUnavailable(power), helperStatus: .unavailable)
+    try require(
+      keepAwakeStatusLabel.stringValue.hasPrefix(flowText("keep.status.assertionUnavailable")))
+    var requests = 0
+    onDisplaySleepRequest = { requests += 1 }
+    sleepDisplaysNow()
+    try require(requests == 1)
+    onDisplaySleepRequest = nil
+    keepAwakeSwitch.state = .on
+    refreshKeepAwakeUI()
   }
 
   private func previewPageLayout(in contentView: NSView) throws -> [String: Double] {
@@ -2158,6 +2250,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   @objc private func toggleKeepAwake() {
     refreshKeepAwakeUI()
     saveRuntimeSettings()
+  }
+
+  @objc private func sleepDisplaysNow() {
+    onDisplaySleepRequest?()
   }
 
   @objc private func requestKeepAwakeAuthorization() {

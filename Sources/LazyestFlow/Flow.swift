@@ -250,11 +250,20 @@ final class Flow: NSObject, NSApplicationDelegate {
         keepAwakeStatusProvider: { [weak self] in
           self?.keepAwakeController.status
             ?? .off(PowerSnapshot(onACPower: true, batteryPercent: nil, charging: false))
+        },
+        lidHelperStatusProvider: { [weak self] in
+          self?.keepAwakeController.helperStatus ?? .notInstalled
+        },
+        displaySleepStatusProvider: { [weak self] in
+          self?.keepAwakeController.displayStatus ?? .ready
         }
       )
       controller.onSave = { [weak self] in self?.reloadAll() }
       controller.onKeepAwakeAuthorizationRequest = { [weak self] forceReinstall in
         self?.keepAwakeController.requestAuthorization(forceReinstall: forceReinstall)
+      }
+      controller.onDisplaySleepRequest = { [weak self] in
+        self?.keepAwakeController.sleepDisplays()
       }
       controller.onShortcutCaptureStart = { [weak self] in self?.pauseHotkeysForCapture() }
       controller.onShortcutCaptureEnd = { [weak self] in self?.reloadHotkeys() }
