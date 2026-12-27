@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Flow Check · 설치 및 스크롤 점검</title>
+<style>
+:root{color-scheme:light dark;--paper:#f3f2ee;--surface:#fcfbf8;--ink:#232c2a;--muted:#535f5a;--line:#cfd6d0;--accent:#244d39;--soft:#e5eee5;--alert:#8d3c33;--success:#244d39;--focus:#6c856d;--max:1160px;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;font-size:16px}
+@media(prefers-color-scheme:dark){:root{--paper:#1b211f;--surface:#252c28;--ink:#edf0e9;--muted:#b8c2b8;--line:#45534c;--accent:#bcd9ba;--soft:#34443a;--alert:#f1ad9e;--success:#c0dcb9;--focus:#bcd9ba}}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--paper);color:var(--ink);word-break:keep-all;overflow-wrap:anywhere;line-height:1.55}button,input,select,textarea{font:inherit;color:inherit}a{color:var(--accent);text-underline-offset:3px}a:hover{text-decoration-thickness:2px}:focus-visible{outline:3px solid var(--focus);outline-offset:4px}h1,h2,h3,p{margin:0}header,main,footer{max-width:var(--max);margin:auto;padding-inline:32px}header{padding-block:25px 30px}.top{display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid var(--line);padding-bottom:19px}.brand{font-size:19px;font-weight:740;letter-spacing:-.05em;display:flex;align-items:center;gap:10px}.mark{width:25px;height:25px;background:var(--accent);color:var(--surface);display:grid;place-items:center;border-radius:8px;font-size:13px;font-weight:750}.local{font-size:13px;color:var(--muted);display:flex;gap:7px;align-items:center}.dot{width:7px;height:7px;border-radius:50%;background:var(--success);flex:none}.intro{padding:31px 0 12px;display:flex;align-items:end;justify-content:space-between;gap:34px}.intro h1{font-size:clamp(30px,3.2vw,46px);letter-spacing:-.065em;line-height:1.17;font-weight:740}.intro p{margin-top:11px;color:var(--muted);max-width:490px}.jump{display:flex;gap:7px;flex-wrap:wrap;align-items:center;flex:none}.jump a{font-size:14px;font-weight:660;padding:10px 13px;min-height:44px;display:inline-flex;align-items:center;text-decoration:none;border:1px solid var(--line);border-radius:5px}.jump a:hover{background:var(--surface)}.layout{display:grid;grid-template-columns:minmax(0,.87fr) minmax(0,1.13fr);gap:20px;align-items:start}.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;min-width:0;scroll-margin-top:20px}.head{padding:25px 25px 20px;border-bottom:1px solid var(--line)}.eyebrow{color:var(--muted);font-size:12px;letter-spacing:.08em;font-weight:750;text-transform:uppercase;display:block;margin-bottom:9px}.head h2{font-size:24px;letter-spacing:-.055em;line-height:1.3}.head p{font-size:14px;color:var(--muted);margin-top:8px}.body{padding:24px 25px}.release{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding-bottom:19px;border-bottom:1px solid var(--line);margin-bottom:20px}.version{font-size:28px;font-weight:730;letter-spacing:-.05em;font-variant-numeric:tabular-nums;line-height:1.1}.meta{font-size:13px;color:var(--muted);margin-top:5px}.release a{font-size:14px;font-weight:700;display:inline-flex;align-items:center;min-height:44px}.source-note{font-size:13px;color:var(--muted);margin-top:13px}.file-area{display:block;padding:17px 15px;background:var(--paper);border:1px dashed var(--focus);border-radius:7px;cursor:pointer}.file-area strong{display:block;font-size:14px;margin-bottom:9px}.file-area input{display:block;width:100%;font-size:14px;min-width:0}.file-area input::file-selector-button{background:var(--surface);border:1px solid var(--line);padding:8px 12px;border-radius:4px;margin-right:9px;min-height:44px;color:var(--ink);font-weight:650;cursor:pointer}.readout{margin-top:13px;font-size:14px;border-left:3px solid var(--line);padding:9px 12px;background:var(--paper);min-height:58px}.readout[data-state=match]{border-color:var(--success);color:var(--success)}.readout[data-state=mismatch],.readout[data-state=error]{border-color:var(--alert);color:var(--alert)}.digest{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;overflow-wrap:anywhere;line-height:1.45;display:block;margin-top:7px}.commands{margin-top:19px}.commands h3{font-size:14px;font-weight:700}.commands p{font-size:13px;color:var(--muted);margin-top:8px}pre{font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;margin:10px 0 0;background:var(--paper);padding:12px;border:1px solid var(--line);border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere}.choices{display:grid;grid-template-columns:1fr 1fr;gap:16px}.field{min-width:0;font-size:13px;font-weight:650}.field.wide{grid-column:1/-1}.field select{display:block;width:100%;min-height:46px;margin-top:6px;border:1px solid var(--line);border-radius:5px;padding:9px 28px 9px 10px;appearance:none;-webkit-appearance:none;background-color:var(--paper);background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 15px) center,calc(100% - 10px) center;background-size:5px 5px;background-repeat:no-repeat;font-size:14px;font-weight:500}.result{margin-top:21px;background:var(--soft);padding:18px;border-radius:7px;border:1px solid var(--line)}.result h3{font-size:18px;line-height:1.35;letter-spacing:-.04em}.result p{font-size:14px;margin-top:8px}.result ol{margin:12px 0 0;padding-left:20px;font-size:14px}.result li+li{margin-top:5px}.basis{color:var(--muted);font-size:12px!important;margin-top:14px!important}.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:17px}button{cursor:pointer;height:auto;min-height:44px;padding:9px 14px;border:1px solid var(--line);border-radius:5px;font-size:14px;font-weight:690;color:var(--ink);background:var(--surface)}button.primary{background:var(--accent);color:var(--surface);border-color:var(--accent)}button:hover{filter:brightness(.96)}.copy-note{font-size:12px;color:var(--muted);margin-top:8px;min-height:1.5em}.noteText{width:100%;min-height:100px;padding:10px;font-size:13px;resize:vertical;background:var(--paper);border:1px solid var(--line);border-radius:5px;margin-top:7px}.noteText[hidden]{display:none}.primary:disabled{opacity:.5;cursor:default}.sources{font-size:13px;color:var(--muted);margin-top:17px}.sources a{display:inline-block;padding-block:4px}.limit{font-size:13px;color:var(--muted);padding:14px 25px;border-top:1px solid var(--line)}footer{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;padding-block:23px 34px;font-size:12px;color:var(--muted)}footer p{max-width:640px}
+@media(max-width:785px){header,main,footer{padding-inline:20px}.intro{display:block;padding-top:23px}.jump{margin-top:18px}.layout{grid-template-columns:1fr;gap:15px}.head{padding:21px 20px 17px}.body{padding:20px}.top{padding-bottom:15px}.limit{padding:13px 20px}header{padding-block:16px 18px}}
+@media(max-width:450px){header,main,footer{padding-inline:15px}.brand{font-size:18px}.local{font-size:12px}.head,.body{padding-inline:16px}.limit{padding-inline:16px}.choices{grid-template-columns:1fr;gap:11px}.field.wide{grid-column:auto}.jump a{padding-inline:10px;font-size:13px}.result{padding:15px}.intro h1{font-size:32px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><div class="brand"><span class="mark" aria-hidden="true">F</span>Flow Check</div><div class="local"><span class="dot" aria-hidden="true"></span>오프라인 · 업로드 없음</div></div>
+  <div class="intro"><div><h1>설치부터 스크롤까지.</h1><p>공개 패키지의 파일을 확인하고, 입력 장치 문제에 맞춰 다음 점검 단계를 찾아보세요.</p></div><nav class="jump" aria-label="바로 이동"><a href="#install">설치 파일 확인</a><a href="#scroll">스크롤 점검</a></nav></div>
+</header>
+<main class="layout">
+<section class="panel" id="install" aria-labelledby="i-title">
+  <div class="head"><span class="eyebrow">01 · Install</span><h2 id="i-title">내려받은 파일 확인</h2><p>공개 릴리스의 파일과 SHA-256을 비교합니다.</p></div>
+  <div class="body">
+    <div class="release"><div><div class="version">v1.2.0</div><div class="meta">PKG · Apple Silicon · macOS 13+</div></div><a href="https://github.com/lazyest-hyun/lazyest-flow/releases/tag/v1.2.0">공개 릴리스 ↗</a></div>
+    <label class="file-area" for="pkg"><strong>Lazyest-Flow-1.2.0-macOS.pkg</strong><input id="pkg" type="file" accept=".pkg" aria-describedby="file-note"><span class="meta" id="file-note">506,508바이트 · 파일에 접근하지만 전송하지 않습니다.</span></label>
+    <div id="hash-result" class="readout" role="status" aria-live="polite" data-state="idle">PKG 파일을 선택해 주세요.<code class="digest" id="digest"></code></div>
+    <p class="source-note">공개된 1.2.0 PKG는 2026.12.27 체크섬 및 Gatekeeper 승인 확인. 현재 소스는 1.2.3이며 해당 DMG는 공개되지 않았습니다. 최신 버전을 사용 중이라면 이전 PKG로 덮어쓰지 마세요.</p>
+    <div class="commands"><h3>macOS에서 서명도 검사하기</h3><p>PKG와 체크섬 파일을 같은 폴더에 내려받고, 그 폴더에서 실행합니다.</p><pre>shasum -a 256 -c Lazyest-Flow-1.2.0-macOS.pkg.sha256
+pkgutil --check-signature Lazyest-Flow-1.2.0-macOS.pkg
+spctl --assess --type install --verbose=4 Lazyest-Flow-1.2.0-macOS.pkg</pre><p><a href="https://github.com/lazyest-hyun/lazyest-flow/releases/download/v1.2.0/Lazyest-Flow-1.2.0-macOS.pkg.sha256">공개 체크섬 파일 받기</a></p></div>
+  </div>
+  <div class="limit">체크섬 검사만으로 서명·공증이나 실제 앱의 실행까지 검증할 수는 없습니다.</div>
+</section>
+<section class="panel" id="scroll" aria-labelledby="s-title">
+  <div class="head"><span class="eyebrow">02 · Diagnose</span><h2 id="s-title">스크롤 문제 좁히기</h2><p>Flow 입력 장치 화면과 실제 마우스 동작을 기준으로 선택하세요.</p></div>
+  <div class="body">
+    <div class="choices">
+      <label class="field" for="build">앱 버전<select id="build"><option value="unknown">버전을 모르겠음</option><option value="source">1.2.3 · 현재 소스</option><option value="pkg">1.2.0 · 공개 PKG</option></select></label>
+      <label class="field" for="input">문제가 발생한 입력<select id="input"><option value="unknown">아직 확인하지 않음</option><option value="mouse">외장 마우스 · 세로 휠</option><option value="horizontal">가로 스크롤</option><option value="trackpad">트랙패드</option></select></label>
+      <label class="field wide" for="status">입력 장치 화면에 표시된 상태<select id="status"><option value="unknown">표시 상태를 모르겠음</option><option value="off">꺼짐 / Off</option><option value="permission">접근성 권한 미적용 / Accessibility permission not applied</option><option value="failed">스크롤 이벤트 감시 시작 실패 / Failed to start scroll event monitor</option><option value="active">마우스별 설정 적용 중 / Per-device settings active</option></select></label>
+      <label class="field wide" for="scope">발생 범위<select id="scope"><option value="unknown">범위를 모르겠음</option><option value="one">한 앱에서만</option><option value="all">여러 앱에서</option><option value="reconnect">장치를 다시 연결한 뒤</option></select></label>
+    </div>
+    <div class="result" aria-live="polite" aria-atomic="true"><h3 id="next-title">먼저 앱 버전을 확인하세요.</h3><p id="next-desc"></p><ol id="steps"></ol><p class="basis" id="basis"></p></div>
+    <div class="actions"><button type="button" class="primary" id="copy">점검 내용 복사</button><button type="button" id="reset">다시 선택</button></div>
+    <p class="copy-note" role="status" id="copy-note" aria-live="polite"></p><textarea class="noteText" id="report" readonly hidden aria-label="복사할 점검 내용"></textarea>
+    <p class="sources">근거: <a href="https://github.com/lazyest-hyun/lazyest-flow/blob/b9c96163717ce873ed40462cf0cdb9858466cbd5/Sources/LazyestFlow/MouseScrollController.swift">스크롤 감시</a> · <a href="https://github.com/lazyest-hyun/lazyest-flow/blob/b9c96163717ce873ed40462cf0cdb9858466cbd5/Sources/LazyestCore/WheelScrollPolicy.swift">처리 규칙</a> · <a href="https://github.com/lazyest-hyun/lazyest-flow/blob/main/docs/flow-check.md">전체 안내</a></p>
+  </div>
+  <div class="limit">이 도구는 macOS 설정, 입력 장치, 접근성 권한을 읽거나 변경하지 않습니다.</div>
+</section>
+</main>
+<footer><p>입력 장치의 실제 동작은 사용 중인 Mac에서 확인해야 합니다. 복사 내용에 계정, 일련번호, 개인 경로를 수집하지 않습니다.</p><a href="https://github.com/lazyest-hyun/lazyest-flow/issues">Flow 문제 제출 ↗</a></footer>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const expected = '135762c3d57c941f0846cdee07f9c2762a4ce9b4865967e90054829f633b2282';
+const size = 506508;
+let reading = 0;
+function hashResult(state, message, digest = '') {
+  $('hash-result').dataset.state = state;
+  $('hash-result').replaceChildren(document.createTextNode(message));
+  if (digest) {
+    const value = document.createElement('code'); value.className = 'digest'; value.id = 'digest'; value.textContent = digest; $('hash-result').append(value);
+  }
+}
+$('pkg').addEventListener('change', async () => {
+  const generation = ++reading;
+  const file = $('pkg').files[0];
+  if (!file) { hashResult('idle', 'PKG 파일을 선택해 주세요.'); return; }
+  if (file.size !== size) { hashResult('mismatch', '공개 파일과 크기가 다릅니다. 설치를 멈추고 공개 릴리스에서 다시 받아 주세요.'); return; }
+  if (!window.crypto || !crypto.subtle) { hashResult('error', '이 브라우저에서 파일 검사를 사용할 수 없습니다. 아래 터미널 명령으로 확인하세요.'); return; }
+  hashResult('reading', '파일의 SHA-256을 계산하는 중…');
+  try {
+    const bytes = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    if (generation !== reading) return;
+    const digest = [...new Uint8Array(bytes)].map(x => x.toString(16).padStart(2,'0')).join('');
+    if (digest === expected) hashResult('match', '공개 1.2.0 PKG와 일치합니다. 다음으로 Apple 서명을 확인하세요.', digest);
+    else hashResult('mismatch', '공개 파일과 SHA-256이 다릅니다. 이 파일은 설치하지 마세요.', digest);
+  } catch {
+    if (generation === reading) hashResult('error', '파일을 읽지 못했습니다. 다른 파일을 선택하거나 터미널 명령을 사용하세요.');
+  }
+});
+const labels = ['build','input','status','scope'];
+function diagnosis(build,input,status,scope) {
+  const out = {title:'', desc:'', steps:[], basis:'현재 소스 1.2.3의 스크롤 감시와 처리 규칙에 따른 안내입니다. 자동으로 원인을 판별하지 않습니다.'};
+  if (build !== 'source') {
+    out.title = build === 'pkg' ? '공개 1.2.0의 실제 동작을 확인하세요.' : '먼저 앱 버전을 확인하세요.';
+    out.desc = '아래 점검은 최신 소스에 근거합니다. 이전 버전에 같은 처리가 적용된다고 단정할 수 없습니다.';
+    out.steps = ['Flow의 일반 정보 또는 Finder의 앱 정보에서 버전을 확인합니다.', '해당 버전의 입력 장치 설정과 macOS 손쉬운 사용 권한을 확인합니다.', '다른 앱에서도 같은 스크롤 동작인지 직접 비교합니다.'];
+    out.basis = '1.2.0 앱의 실제 실행과 스크롤 동작은 이 도구에서 검증하지 않았습니다.';
+    return out;
+  }
+  if (input === 'trackpad' || input === 'horizontal') {
+    out.title = input === 'trackpad' ? '트랙패드 방향은 그대로 유지됩니다.' : '가로 스크롤은 반전 대상이 아닙니다.';
+    out.desc = '현재 Flow는 외장 마우스의 세로 휠을 주로 제어합니다. 해당 입력의 방향이 바뀌지 않는 것은 예상 동작입니다.';
+    out.steps = ['외장 마우스 세로 휠에서 반전 기능을 비교해 보세요.', '트랙패드나 가로 스크롤 자체가 오작동한다면 macOS 설정과 다른 입력 앱의 영향을 별도로 확인합니다.'];
+    return out;
+  }
+  switch(status) {
+    case 'off':
+      out.title = '반전 설정을 먼저 확인하세요.';
+      out.desc = '전체 스크롤 반전이 꺼져 있고 개별 반전 설정도 없으면 Flow는 감시를 멈춥니다.';
+      out.steps = ['입력 장치 화면에서 외장 마우스의 장치 유형을 확인합니다.', '전체 반전과 해당 장치의 개별 설정을 확인합니다.', '변경할 설정은 원하는 방향에 맞춰 직접 선택한 뒤 다시 테스트합니다.'];break;
+    case 'permission':
+      out.title = '현재 Flow의 손쉬운 사용 권한을 확인하세요.';
+      out.desc = '현재 소스는 접근성 권한 확인을 통과해야 스크롤 감시를 시작합니다.';
+      out.steps = ['시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용을 엽니다.', '현재 사용 중인 Flow 앱이 허용된 상태인지 확인합니다.', '정상 종료 후 다시 실행하여 표시 상태가 바뀌었는지 확인합니다.'];break;
+    case 'failed':
+      out.title = '이벤트 감시가 시작되지 않았습니다.';
+      out.desc = '권한 확인 이후 감시 시작 단계에서 실패한 표시입니다. 정확한 실패 원인은 이 상태만으로 알 수 없습니다.';
+      out.steps = ['스크롤 방향을 바꾸는 다른 앱이 실행 중인지 확인합니다.', 'Flow를 정상 종료하고 다시 열어 상태를 비교합니다.', '같은 실패가 반복되면 버전과 상태를 기록해 문제를 제출합니다.'];break;
+    case 'active':
+      out.title = '장치별 설정과 실제 입력을 비교하세요.';
+      out.desc = '감시는 시작됐지만 특정 입력에 반전이 적용됐다는 뜻은 아닙니다.';
+      out.steps = ['입력 장치 카드에서 실제 외장 마우스의 분류와 개별 반전 설정을 확인합니다.', 'Control 키를 누르지 않고 Finder와 브라우저에서 일반 세로 스크롤을 비교합니다.', '장치에서 연속·관성 스크롤이 발생하는지 확인합니다. 미분류 연속 입력은 반전 대상에서 제외됩니다.'];break;
+    default:
+      out.title = '입력 장치 화면의 상태를 확인하세요.';
+      out.desc = '켜짐과 실제 감시 시작 상태가 다를 수 있으므로 상태를 먼저 구분합니다.';
+      out.steps = ['Flow 메뉴 막대에서 입력 장치 설정을 엽니다.', '외장 마우스의 장치 유형과 반전 설정을 확인합니다.', '표시된 상태를 위에서 선택해 점검 단계를 좁힙니다.'];
+  }
+  if (scope === 'one') out.steps.push('한 앱에서만 발생한다면 그 앱의 스크롤·확대 설정과 다른 앱의 동작을 비교하세요.');
+  if (scope === 'all') out.steps.push('여러 앱에서 발생한다면 Flow의 상태와 장치 설정을 먼저 비교하세요.');
+  if (scope === 'reconnect') out.steps.push('재연결 후 장치가 다시 표시되는지 확인하고 같은 마우스의 이전 설정과 비교하세요.');
+  return out;
+}
+let current;
+function render() {
+  current = diagnosis(...labels.map(id => $(id).value));
+  $('next-title').textContent = current.title;
+  $('next-desc').textContent = current.desc;
+  $('steps').replaceChildren(...current.steps.map(step => {const li=document.createElement('li');li.textContent=step;return li;}));
+  $('basis').textContent = current.basis;
+  $('report').hidden = true;
+  $('copy-note').textContent = '';
+}
+labels.forEach(id => $(id).addEventListener('change',render));
+$('reset').addEventListener('click',() => { labels.forEach(id => $(id).selectedIndex=0);render();$('build').focus(); });
+$('copy').addEventListener('click',async () => {
+  const keys=['앱 버전','입력','표시 상태','발생 범위'];
+  const note=keys.map((key,i)=>key+': '+$(labels[i]).selectedOptions[0].textContent).concat(['','다음 점검: '+current.title,...current.steps.map((step,i)=>(i+1)+'. '+step)]).join('\n');
+  try{
+    if (!navigator.clipboard || !navigator.clipboard.writeText) throw Error('clipboard unavailable');
+    await navigator.clipboard.writeText(note);
+    $('copy-note').textContent='점검 내용을 클립보드에 복사했습니다.';
+  } catch {
+    $('report').value=note;$('report').hidden=false;$('report').focus();$('report').select();
+    $('copy-note').textContent='아래 선택된 내용을 직접 복사하세요.';
+  }
+});
+render();
+</script>
+</body>
+</html>
