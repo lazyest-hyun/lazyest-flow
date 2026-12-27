@@ -8,13 +8,17 @@
 
 ## 설치와 배포 상태
 
-2026년 9월 7일 기준 **1.2.3 Apple Silicon DMG**의 Developer ID 서명, Apple 공증, 스테이플, Gatekeeper 검사와 설치 확인을 완료했습니다. 동일한 UI 소스에서 한국어·영어, 밝은·어두운 화면, 실제 860/997pt 너비의 UI 48개를 렌더링했고 단축키 편집 취소를 검사했습니다. 공개 GitHub Release에는 게시하지 않았으며, 공개 페이지에 남아 있는 PKG는 이전 버전입니다.
+**공개 설치 파일 1.2.0 · 현재 소스 1.2.3**
 
-공개되면 DMG와 SHA-256 체크섬을 확인하고 앱을 `/Applications`로 옮겨 실행합니다. 지금 소스에서 설치하려면 다음 안내를 따릅니다.
+- [공개 릴리스 1.2.0](https://github.com/lazyest-hyun/lazyest-flow/releases/tag/v1.2.0): macOS 13 이상, Apple Silicon용 PKG
+- [설치·입력 장치 점검](docs/flow-check.md): 실제 공개 파일의 체크섬과 Gatekeeper 검사 방법, 스크롤 문제 해결
+- [오프라인 Flow Check 다운로드](https://raw.githubusercontent.com/lazyest-hyun/lazyest-flow/main/docs/flow-check.html): 저장하여 브라우저에서 열면 파일을 업로드하지 않고 체크섬과 스크롤 상태를 점검
+
+2026년 12월 27일에 공개된 1.2.0 PKG의 SHA-256과 Apple 공증·Gatekeeper 승인을 다시 확인했습니다. 9월 7일 검증한 1.2.3 Apple Silicon DMG는 아직 공개 릴리스에 게시되지 않았습니다. 최신 기능이 필요하면 아래 소스 설치 경로를 사용하세요. 이미 새 버전을 사용 중이라면 점검 목적으로 이전 PKG를 덮어쓰지 마세요.
 
 ## 시작하기
 
-macOS 13 이상과 Xcode Command Line Tools의 Swift가 필요합니다. 저장소가 비공개인 동안에는 접근 권한이 있는 GitHub 계정으로 내려받아야 합니다.
+소스에서 설치하려면 macOS 13 이상과 Xcode Command Line Tools의 Swift가 필요합니다. 현재 저장소는 공개되어 있습니다.
 
 ```sh
 git clone https://github.com/lazyest-hyun/lazyest-flow.git
@@ -123,7 +127,7 @@ LAZYEST_CODESIGN_IDENTITY="Your Code Signing Identity" ./bootstrap.sh install
 
 ## 배포 패키지
 
-현재 배포 경로는 아래 `DMG 패키지`입니다. 별도 PKG가 필요한 배포자는 Developer ID Application 및 Installer 인증서와 공증 프로필을 준비해 아래 선택 절차를 사용합니다. 값은 저장소에 기록하지 않습니다.
+현재 소스의 배포 패키지 제작 경로는 아래 `DMG 패키지`입니다. 공개 다운로드의 버전과 형식은 위 설치·배포 상태를 참고하세요. 별도 PKG가 필요한 배포자는 Developer ID Application 및 Installer 인증서와 공증 프로필을 준비해 아래 선택 절차를 사용합니다. 값은 저장소에 기록하지 않습니다.
 
 ```sh
 LAZYEST_CODESIGN_IDENTITY="Developer ID Application: ..." \
@@ -141,7 +145,7 @@ LAZYEST_NOTARY_PROFILE="lazyest-notary" \
 
 ### DMG 패키지
 
-현재 배포 형식은 DMG입니다. Developer ID Application으로 서명한 앱을 준비하면 Installer 인증서 없이 패키징할 수 있습니다. 이 명령은 앱과 DMG를 각각 Apple에 공증하고 Gatekeeper 검사를 통과한 파일 및 상대 경로 SHA-256 체크섬을 남깁니다. 공개 업로드는 수행하지 않습니다.
+현재 소스의 패키지 제작 형식은 DMG입니다. Developer ID Application으로 서명한 앱을 준비하면 Installer 인증서 없이 패키징할 수 있습니다. 이 명령은 앱과 DMG를 각각 Apple에 공증하고 Gatekeeper 검사를 통과한 파일 및 상대 경로 SHA-256 체크섬을 남깁니다. 공개 업로드는 수행하지 않습니다.
 
 ```sh
 LAZYEST_CODESIGN_IDENTITY="Developer ID Application: <publisher> (<team-id>)" \
